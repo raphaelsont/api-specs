@@ -1,0 +1,650 @@
+openapi: 3.2.0
+info:
+  title: PGM 5.0 Fraud Detection API
+  version: 3.0.0
+  description: |
+    Novo Banco Fraud Detection Name Matching service validates transaction recipients
+    against known account holder names to detect potential fraud.
+
+    **Key Features:**
+    - High-performance name matching (P99 < 15ms)
+    - Intelligent algorithm selection for International names
+    - Single configurable threshold for binary decision (APPROVE/REJECT)
+    - Complete audit trail with all match scores
+    - PGM 5.0 compliant REST/JSON interface
+    - Support for both synchronous and asynchronous processing
+
+  contact:
+    name: Novo Banco Integration Team
+    email: ??
+    url: ??
+
+  license:
+    name: ??
+    url: ??
+
+servers:
+  - url: ??
+    description: Production server
+  - url: ??
+    description: QA server
+
+tags:
+  - name: Fraud Detection
+    description: Name matching for fraud detection
+
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /pgm5/fraud-detection:
+    post:
+      summary: Validate transaction recipient name
+      description: |
+        Compares a transaction recipient name against a list of legitimate account
+        holder names (LNDPN names) and provides a binary recommendation
+        (APPROVE or REJECT) based on a configurable threshold.
+
+        Supports both synchronous (immediate response) and asynchronous
+        (callback-based) processing modes.
+
+      operationId: validateRecipient
+      tags:
+        - Fraud Detection
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FraudDetectionRequest'
+            examples:
+              syncRequest:
+                $ref: '#/components/examples/SyncRequestExample'
+              asyncRequest:
+                $ref: '#/components/examples/AsyncRequestExample'
+
+      responses:
+        '200':
+          description: |
+            Always returns HTTP 200 following PGM 5.0 protocol.
+            Check Header.AddrResp.MsgType for actual status:
+            - RO: Success
+            - RE: Business/validation error
+            - RA: Warning
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/FraudDetectionResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - $ref: '#/components/schemas/AsyncAcknowledgeResponse'
+              examples:
+                approveResponse:
+                  $ref: '#/components/examples/ApproveResponseExample'
+                rejectResponse:
+                  $ref: '#/components/examples/RejectResponseExample'
+                errorResponse:
+                  $ref: '#/components/examples/ErrorResponseExample'
+                asyncAckResponse:
+                  $ref: '#/components/examples/AsyncAckResponseExample'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key for authentication
+
+  schemas:
+    FraudDetectionRequest:
+      type: object
+      required:
+        - Header
+        - RecipientName
+        - LNDPNNames
+        - TransactionId
+        - TransactionType
+        - ClientType
+        - Amount
+        - Currency
+      properties:
+        Header:
+          $ref: '#/components/schemas/RequestHeader'
+        RecipientName:
+          type: string
+          maxLength: 140
+          description: Name of transaction recipient to validate
+          example: JOSE MARIA SILVA
+        LNDPNNames:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            maxLength: 140
+          description: List of names of account holders associated with the IBAN for the transaction
+          example:
+            - JOSE M SILVA
+            - MARIA JOSE SANTOS
+        TransactionId:
+          type: string
+          maxLength: 50
+          description: Unique identifier in the source application
+          example: TX20251003001234
+        TransactionType:
+          type: string
+          maxLength: 6
+          description: |
+            Transaction type (extensible field).
+            Current values: NOS, SWF, SWFMX, SBTG2
+            Future values: May be extended
+          example: SWF
+        ClientType:
+          type: string
+          maxLength: 50
+          description: |
+            Client type.
+            Current values: Particular (011 SINGULARES-NACIONAIS, 012 SINGULARES-EMIGRANTES/EQUIPARADO, 013 SINGULARES-ESTRANGEIROS), para ENI (021 EMPRESÁRIO EM NOME INDIVIDUAL), e para Unipessoal (042 SOCIEDADE UNIPESSOAL POR QUOTAS)
+            Future values: May be extended
+          example: 011 SINGULARES-NACIONAIS
+        Amount:
+          type: number
+          maxLength: 25
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+          description: Transaction amount (must be positive)
+          example: 1500.00
+        Currency:
+          type: string
+          maxLength: 3
+          pattern: '^[A-Z]{3}$'
+          description: ISO 4217 currency code
+          example: EUR
+
+    FraudDetectionResponse:
+      type: object
+      required:
+        - Header
+        - RecipientName
+        - Recommendation
+        - TransactionId
+        - Threshold
+        - MatchedNames
+        - Amount
+        - Currency
+        - ClientType
+        - TransactionType
+      properties:
+        Header:
+          $ref: '#/components/schemas/ResponseHeader'
+        RecipientName:
+          type: string
+          maxLength: 140
+          description: Echo of request recipient name
+          example: JOSE MARIA SILVA
+        Recommendation:
+          type: string
+          maxLength: 7
+          enum:
+            - APPROVE
+            - REJECT
+          description: |
+            Binary recommendation based on score and threshold:
+            - APPROVE: Score >= Threshold
+            - REJECT: Score < Threshold
+          example: APPROVE
+        TransactionId:
+          type: string
+          maxLength: 50
+          description: Echo of request unique identifier in the source application
+          example: TX20251003001234
+        Threshold:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Threshold value used
+          example: 80
+        MatchedNames:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/MatchedName'
+          description: All matched names with scores (sorted descending by score)
+        Amount:
+          type: number
+          format: double
+          description: Echo of transaction amount
+          example: 1500.00
+        Currency:
+          type: string
+          maxLength: 3
+          pattern: '^[A-Z]{3}$'
+          description: Echo of currency code
+          example: EUR
+        ClientType:
+          type: string
+          maxLength: 50
+          description: Echo of client type
+          example: 011 SINGULARES-NACIONAIS
+        TransactionType:
+          type: string
+          maxLength: 6
+          description: Echo of transaction type
+          example: SWF
+
+    AsyncAcknowledgeResponse:
+      type: object
+      required:
+        - Header
+        - Message
+        - ServiceId
+      properties:
+        Header:
+          $ref: '#/components/schemas/ResponseHeader'
+        Message:
+          type: string
+          example: Request accepted for asynchronous processing
+        ServiceId:
+          type: string
+          format: uuid
+          description: Service ID for correlation
+          example: a6cc7d5c-7875-4c83-a7c4-07c016d3ae44
+
+    ErrorResponse:
+      type: object
+      required:
+        - Header
+      properties:
+        Header:
+          allOf:
+            - $ref: '#/components/schemas/ResponseHeader'
+            - type: object
+              required:
+                - Erros
+              properties:
+                Erros:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: '#/components/schemas/Error'
+
+    RequestHeader:
+      type: object
+      required:
+        - AddrReq
+      properties:
+        AddrReq:
+          $ref: '#/components/schemas/AddrReq'
+        Origem:
+          $ref: '#/components/schemas/Origem'
+
+    ResponseHeader:
+      type: object
+      required:
+        - AddrResp
+      properties:
+        AddrResp:
+          $ref: '#/components/schemas/AddrResp'
+
+    AddrReq:
+      type: object
+      required:
+        - Version
+        - Action
+        - ReqMsgId
+        - From
+        - To
+        - Timestamp
+        - MsgType
+      properties:
+        Version:
+          type: string
+          pattern: '^5\.0$'
+          description: Message version (always 5.0)
+          example: '5.0'
+        Action:
+          type: string
+          pattern: '^NBFRAUD1$'
+          description: Service code (always NBFRAUD1)
+          example: NBFRAUD1
+        ReqMsgId:
+          type: string
+          maxLength: 32
+          pattern: '^[A-F0-9]{32}$'
+          description: Unique request ID (32-char hex GUID)
+          example: 6B29FC40CA471067B31D00DD010662DA
+        From:
+          type: string
+          maxLength: 4
+          pattern: '^\d{4}$'
+          description: Caller's endpoint identifier (4-digit code)
+          example: '0000'
+        To:
+          type: string
+          pattern: '^x$'
+          description: Target endpoint (always X for fraud detection)
+          example: 'x'
+        Timestamp:
+          type: string
+          pattern: '^\d{17}$'
+          description: Timestamp in format YYYYMMDDHHMMSS SSS (17 digits)
+          example: '20251003174533234'
+        MsgType:
+          type: string
+          enum:
+            - PI
+            - PA
+          description: |
+            Message type:
+            - PI: Synchronous (Pedido Inicial)
+            - PA: Asynchronous (Pedido Assíncrono)
+          example: PI
+        ReplyTo:
+          type: string
+          format: uri
+          maxLength: 50
+          description: |
+            Required for async (MsgType=PA).
+            Endpoint URL for async response callback.
+            Must be pre-registered with EAI.
+          example: https://client.example.com/fraud-callback
+
+    AddrResp:
+      type: object
+      required:
+        - Version
+        - Action
+        - ReqMsgId
+        - ServiceId
+        - RespMsgId
+        - MsgType
+      properties:
+        Version:
+          type: string
+          pattern: '^5\.0$'
+          description: Echo of request version
+          example: '5.0'
+        Action:
+          type: string
+          pattern: '^NBFRAUD1$'
+          description: Echo of request action
+          example: NBFRAUD1
+        ReqMsgId:
+          type: string
+          maxLength: 32
+          pattern: '^[A-F0-9]{32}$'
+          description: Echo of request message ID
+          example: 6B29FC40CA471067B31D00DD010662DA
+        ServiceId:
+          type: string
+          format: uuid
+          description: Generated GUID for service tracing
+          example: a6cc7d5c-7875-4c83-a7c4-07c016d3ae44
+        RespMsgId:
+          type: string
+          format: uuid
+          description: Generated GUID for response
+          example: a6cc7d5c-7875-4c83-a7c4-07c016d3ae44
+        MsgType:
+          type: string
+          enum:
+            - RO
+            - RE
+            - RA
+          description: |
+            Response message type:
+            - RO: Response OK (success, no errors)
+            - RE: Response Error (business/validation error)
+            - RA: Response Warning (success with warnings)
+          example: RO
+
+    Origem:
+      type: object
+      required:
+        - Empresa
+      properties:
+        Empresa:
+          type: string
+          maxLength: 4
+          pattern: '^\d{4}$'
+          description: Identifies the institution/organisation of the participant (mandatory if Origin is present)
+        Estrutura:
+          type: string
+          maxLength: 6
+          pattern: '^\d{6}$'
+          description: Represents an actual branch of the bank in question
+        Operador:
+          type: string
+          maxLength: 8
+          pattern: '^\d{8}$'
+          description: Uniquely identifies the operator who originated this message
+        NumOp:
+          type: string
+          maxLength: 5
+          pattern: '^\d{5}$'
+          description: Operation number for the operator indicated in the previous field, or for the operator indicated  in the opeVirt field, if this is filled in
+        Canal:
+          type: string
+          maxLength: 1
+          pattern: '^\d{1}$'
+          description: Indicates the channel that is invoking the service
+        ApliOri:
+          type: string
+          maxLength: 2
+          pattern: '^\d{2}$'
+          description: Indicates the application that is making the request
+        Sessao:
+          type: string
+          maxLength: 32
+          pattern: '^\d{32}$'
+          description: Indicates the session of the client application user, if any
+        BalVirt:
+          type: string
+          maxLength: 6
+          pattern: '^\d{6}$'
+          description: Indicates the virtual counter to be sent when it is necessary to register an operation at a counter other than the one sent in the <structure> field
+        OpeVirt:
+          type: string
+          maxLength: 8
+          pattern: '^\d{8}$'
+          description: Indicates the virtual operator to be sent when it is necessary to register an operation with an operator other than the one sent in <operator>
+
+    MatchedName:
+      type: object
+      required:
+        - Name
+        - Score
+      properties:
+        Name:
+          type: string
+          maxLength: 140
+          description: The LNDPN name that was matched
+          example: JOSE M SILVA
+        Score:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: |
+            Match score (0-100):
+            - 100: Perfect match
+            - 85-99: High confidence
+            - 50-84: Medium confidence
+            - 0-49: Low confidence (likely mismatch)
+          example: 92
+
+    Error:
+      type: object
+      required:
+        - Tipo
+        - Codigo
+        - Descritivo
+      properties:
+        Tipo:
+          type: string
+          enum:
+            - P
+            - ET
+            - EB
+          description: |
+            Error type:
+            - P: Business error
+            - ET: Technical error
+            - EB: Technical error (backend)
+          example: P
+        Codigo:
+          type: string
+          enum:
+            - EMPTY_NAMES
+            - INVALID_TXNTYP
+            - INVALID_CLIENT
+            - MISSING_FIELD
+            - INVALID_FORMAT
+            - INVALID_AMOUNT
+            - INVALID_CCY
+            - TIMEOUT
+            - INTERNAL_ERROR
+          description: Error code
+          example: EMPTY_NAMES
+        Descritivo:
+          type: string
+          maxLength: 256
+          description: Error description
+          example: LNDPN names list cannot be empty
+
+  examples:
+    SyncRequestExample:
+      summary: Synchronous request example
+      value:
+        Header:
+          AddrReq:
+            Version: '5.0'
+            Action: NBFRAUD1
+            ReqMsgId: 6B29FC40CA471067B31D00DD010662DA
+            From: '0000'
+            To: 'x'
+            Timestamp: '20251003174533234'
+            MsgType: PI
+          Origem:
+            Empresa: '0007'
+            Estrutura:
+            Operador:
+            NumOp:
+            Canal:
+            ApliOri: '28'
+            Sessao:
+            BalVirt:
+            OpeVirt:
+        RecipientName: JOSE MARIA SILVA
+        LNDPNNames:
+          - JOSE M SILVA
+          - MARIA JOSE SANTOS
+        TransactionId: TX20251003001234
+        TransactionType: SWF
+        ClientType: 011 SINGULARES-NACIONAIS
+        Amount: 1500.00
+        Currency: EUR
+
+    AsyncRequestExample:
+      summary: Asynchronous request example
+      value:
+        Header:
+          AddrReq:
+            Version: '5.0'
+            Action: NBFRAUD1
+            ReqMsgId: 9E5BFF73FD7A439AE64G33GG343995GD
+            From: '0000'
+            To: 'x'
+            Timestamp: '20251003183045789'
+            MsgType: PA
+            ReplyTo: https://client.bank.com/fraud-callback
+        RecipientName: MARIA SANTOS
+        LNDPNNames:
+          - MARIA JOSE SANTOS
+        TransactionId: TX20251003001237
+        TransactionType: SWF
+        ClientType: 011 SINGULARES-NACIONAIS
+        Amount: 750.00
+        Currency: EUR
+
+    ApproveResponseExample:
+      summary: Approved transaction response
+      value:
+        Header:
+          AddrResp:
+            Version: '5.0'
+            Action: NBFRAUD1
+            ReqMsgId: 6B29FC40CA471067B31D00DD010662DA
+            ServiceId: a6cc7d5c-7875-4c83-a7c4-07c016d3ae44
+            RespMsgId: a6cc7d5c-7875-4c83-a7c4-07c016d3ae44
+            MsgType: RO
+        RecipientName: JOSE MARIA SILVA
+        Recommendation: APPROVE
+        TransactionId: TX20251003001234
+        Threshold: 80
+        MatchedNames:
+          - Name: JOSE M SILVA
+            Score: 92
+          - Name: MARIA JOSE SANTOS
+            Score: 45
+        Amount: 1500.00
+        Currency: EUR
+        ClientType: 011 SINGULARES-NACIONAIS
+        TransactionType: SWF
+
+    RejectResponseExample:
+      summary: Rejected transaction response
+      value:
+        Header:
+          AddrResp:
+            Version: '5.0'
+            Action: NBFRAUD1
+            ReqMsgId: 7C39FD51DB582178C42E11EE121773EB
+            ServiceId: b7dd8e6d-8986-5d94-b8d5-18d127e4bf55
+            RespMsgId: b7dd8e6d-8986-5d94-b8d5-18d127e4bf55
+            MsgType: RO
+        RecipientName: JOHN SMITH
+        Recommendation: REJECT
+        TransactionId: TX20251003001235
+        Threshold: 80
+        MatchedNames:
+          - Name: JOSE MARIA SILVA
+            Score: 15
+          - Name: ANTONIO MANUEL COSTA
+            Score: 8
+        Amount: 5000.00
+        Currency: USD
+        ClientType: 021 EMPRESÁRIO EM NOME INDIVIDUAL
+        TransactionType: SBTG2
+
+    ErrorResponseExample:
+      summary: Validation error response
+      value:
+        Header:
+          AddrResp:
+            Version: '5.0'
+            Action: NBFRAUD1
+            ReqMsgId: 8D4AFE62EC693289D53F22FF232884FC
+            ServiceId: c8ee9f7e-9a97-6ea5-c9e6-29e238f5cg66
+            RespMsgId: c8ee9f7e-9a97-6ea5-c9e6-29e238f5cg66
+            MsgType: RE
+          Erros:
+            - Tipo: P
+              Codigo: EMPTY_NAMES
+              Descritivo: LNDPN names list cannot be empty
+
+    AsyncAckResponseExample:
+      summary: Asynchronous acknowledgment response
+      value:
+        Header:
+          AddrResp:
+            Version: '5.0'
+            Action: NBFRAUD1
+            ReqMsgId: 9E5BFF73FD7A439AE64G33GG343995GD
+            ServiceId: d9ffa088-ab08-7fb6-daf7-3af349g6dh77
+            RespMsgId: d9ffa088-ab08-7fb6-daf7-3af349g6dh77
+            MsgType: RO
+        Message: Request accepted for asynchronous processing
+        ServiceId: d9ffa088-ab08-7fb6-daf7-3af349g6dh77
